@@ -721,3 +721,83 @@ footer {
     font-size: 0.9rem;
     cursor: default;
 }
+
+/* ==================== Nutri-Score Badge ==================== */
+
+:root {
+    --nutri-a: #1e8f4e;
+    --nutri-b: #85bb2f;
+    --nutri-c: #fecb02;
+    --nutri-d: #ee8100;
+    --nutri-e: #e63e11;
+}
+
+.modal-nutri-score {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    margin-top: 0.5rem;
+    font-size: 0.95rem;
+    color: var(--text-muted);
+}
+
+.nutri-score-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+    border-radius: 8px;
+    font-size: 1.4rem;
+    font-weight: 800;
+    color: #fff;
+    flex-shrink: 0;
+    transition: transform 0.2s ease;
+}
+
+.nutri-score-badge:hover {
+    transform: scale(1.1);
+}
+
+.nutri-score-a {
+    background-color: var(--nutri-a);
+}
+
+.nutri-score-b {
+    background-color: var(--nutri-b);
+}
+
+.nutri-score-c {
+    background-color: var(--nutri-c);
+    color: #333;
+}
+
+.nutri-score-d {
+    background-color: var(--nutri-d);
+}
+
+.nutri-score-e {
+    background-color: var(--nutri-e);
+}
+
+/* Battery save mode — keep score visible */
+.modal-battery-save .nutri-score-badge {
+    filter: brightness(1.2);
+}
+
+.modal-battery-save .modal-nutri-score {
+    color: #aaa;
+}
+
+/* ==================== AI Calorie Hint ==================== */
+
+.ai-calorie-hint {
+    margin-top: 0.4rem;
+    font-size: 0.85rem;
+    color: var(--accent-color);
+    transition: opacity 0.3s ease;
+}
+
+.ai-calorie-hint[hidden] {
+    display: none;
+}

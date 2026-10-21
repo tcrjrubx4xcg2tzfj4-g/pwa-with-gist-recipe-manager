@@ -29,7 +29,7 @@ async function syncWithGist() {
 
     // If local is empty and remote has recipes, always load from remote
     if (recipes.length === 0 && remoteRecipes.length > 0) {
-      recipes = remoteRecipes;
+      recipes = remoteRecipes.map(normalizeRecipe);
       saveRecipesLocal();
       console.log("[Sync] Loaded recipes from remote gist");
     } else {
@@ -47,7 +47,7 @@ async function syncWithGist() {
 
       if (remoteLastUpdated > localLastUpdated) {
         // Remote is newer, use remote
-        recipes = remoteRecipes;
+        recipes = remoteRecipes.map(normalizeRecipe);
         saveRecipesLocal();
         console.log("[Sync] Updated from remote gist");
       } else if (localLastUpdated > remoteLastUpdated) {

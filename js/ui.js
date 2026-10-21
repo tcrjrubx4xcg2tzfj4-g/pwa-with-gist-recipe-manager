@@ -57,10 +57,12 @@ function createRecipeCard(recipe) {
   card.className = "recipe-card";
   card.dataset.id = recipe.id;
 
-  const portions = calculateServings(recipe.calories);
+  const effCal = effectiveCalories(recipe);
+  const portions = calculateServings(effCal);
+  const aiSrc = recipe.caloriesSource === "ai" || (recipe.caloriesAi != null && recipe.calories == null);
   const aiBadge =
-    recipe.caloriesSource === "ai"
-      ? `<span class="recipe-card-ai" title="AI-estimated">🤖</span>`
+    aiSrc
+      ? `<span class="recipe-card-ai" title="AI-estimated calories">🤖</span>`
       : "";
   const badges =
     portions > 0 || aiBadge
@@ -112,13 +114,46 @@ function showRecipeModal(id) {
   const recipe = getRecipeById(id);
   if (!recipe) return;
 
+  const effCal = effectiveCalories(recipe);
+  const hasManualCal = recipe.calories != null;
+  const hasAiCal = recipe.caloriesAi != null && !hasManualCal;
+  const effSource = hasManualCal ? "manual" : (hasAiCal ? "ai" : null);
+  const servings = calculateServings(effCal);
+
+  // Nutri-Score badge
+  let nutriScoreHtml = '';
+  if (recipe.nutriScore) {
+    const grade = recipe.nutriScore;
+    const pointsTotal = recipe.nutrition && recipe.nutrition.points
+      ? recipe.nutrition.points.total
+      : '';
+    const pointsTitle = pointsTotal !== '' ? `Points: ${pointsTotal}` : '';
+    nutriScoreHtml = `
+      <div class="modal-nutri-score">
+        <span class="nutri-score-badge nutri-score-${grade.toLowerCase()}" title="${pointsTitle}">${grade}</span>
+        <span>Nutri-Score per 100 g${pointsTitle ? ` · ${pointsTitle}` : ''}</span>
+      </div>`;
+  }
+
+  // Calorie info
+  let calorieHtml = '';
+  if (effCal != null) {
+    calorieHtml = `<span>🔥 ${effCal} calories</span>`;
+    if (servings > 0) {
+      calorieHtml += ` <span>👥 ${servings} servings</span>`;
+    }
+  }
+  if (effSource === 'ai') {
+    calorieHtml += ` <span title="AI-estimated">🤖 AI-estimated</span>`;
+  }
+
   modalContent.innerHTML = `
         <div class="modal-header">
             <h2>${escapeHtml(recipe.name)}</h2>
+            ${nutriScoreHtml}
         </div>
         <div class="modal-meta">
-            ${recipe.calories ? `<span>🔥 ${recipe.calories} calories</span> <span>👥 ${calculateServings(recipe.calories)} servings</span>` : ""}
-            ${recipe.caloriesSource === "ai" ? `<span title="AI-estimated">🤖 AI-estimated</span>` : ""}
+            ${calorieHtml}
             ${recipe.source ? `<span>📖 Source: ${isUrl(recipe.source) ? `<a href="${escapeHtml(recipe.source)}" target="_blank" rel="noopener noreferrer">${escapeHtml(recipe.source)}</a>` : escapeHtml(recipe.source)}</span>` : ""}
         </div>
         ${
@@ -182,6 +217,26 @@ function showRecipeModal(id) {
 
   // Start battery save timer (inactivity → pure black + wake lock)
   resetInactivityTimer();
+}
+
+/**
+ * Refresh the recipe detail modal if it is currently open for a given recipe.
+ * Used by setRecipeNutrition() to update the display after AI results arrive.
+ *
+ * @param {string} id - Recipe ID to refresh.
+ */
+function refreshOpenRecipeModal(id) {
+  if (modalOverlay.hidden) return;
+  // Check if the currently displayed modal is for this recipe
+  // by looking up the recipe from the state (the DOM title may be stale).
+  const displayedContent = modalContent.querySelector('h2');
+  if (!displayedContent) return;
+  const recipe = getRecipeById(id);
+  if (!recipe) return;
+  // Refresh if title matches (simple heuristic)
+  if (displayedContent.textContent === recipe.name) {
+    showRecipeModal(id);
+  }
 }
 
 function toggleShuffle() {
@@ -287,3 +342,40 @@ function setupBatterySaveListeners() {
 
 // Initialize battery save listeners when the module loads
 document.addEventListener('DOMContentLoaded', setupBatterySaveListeners);
+
+// ==================== AI Calorie Hint ====================
+
+/**
+ * Update the AI calorie hint below the calories input field in the form.
+ * Shows the AI estimate when manual calories are empty and AI data exists.
+ *
+ * @param {Recipe} recipe - The recipe being edited (or null/undefined for new).
+ */
+function updateAiHint(recipe) {
+  // Ensure hint element exists
+  let hintEl = document.getElementById('ai-calorie-hint');
+  if (!hintEl) {
+    hintEl = document.createElement('small');
+    hintEl.id = 'ai-calorie-hint';
+    hintEl.className = 'hint ai-calorie-hint';
+    const caloriesGroup = caloriesInput.closest('.form-group');
+    if (caloriesGroup) {
+      caloriesGroup.appendChild(hintEl);
+    }
+  }
+
+  if (recipe && recipe.caloriesAi != null && recipe.calories == null) {
+    hintEl.textContent = `🤖 AI estimate: ${recipe.caloriesAi} kcal`;
+    hintEl.hidden = false;
+  } else {
+    hintEl.hidden = true;
+  }
+}
+
+/**
+ * Clear/hide the AI calorie hint. Called when ingredients are edited.
+ */
+function clearAiHint() {
+  const hintEl = document.getElementById('ai-calorie-hint');
+  if (hintEl) hintEl.hidden = true;
+}

@@ -1,9 +1,10 @@
-const CACHE_NAME = "recipe-manager-v18";
+const CACHE_NAME = "recipe-manager-v19";
 const ASSETS_TO_CACHE = [
   "/",
   "/index.html",
   "/css/style.css",
   "/js/utils.js",
+  "/js/nutri-score.js",
   "/js/state.js",
   "/js/gist-api.js",
   "/js/sync.js",

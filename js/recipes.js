@@ -6,7 +6,10 @@ function addRecipe(recipeData) {
     name: recipeData.name,
     source: recipeData.source,
     calories: recipeData.calories,
+    caloriesAi: recipeData.caloriesAi || null,
     caloriesSource: recipeData.caloriesSource,
+    nutriScore: recipeData.nutriScore || null,
+    nutrition: recipeData.nutrition || null,
     ingredients: recipeData.ingredients,
     instructions: recipeData.instructions,
     notes: recipeData.notes,
@@ -34,6 +37,9 @@ function updateRecipe(id, recipeData) {
       source: recipeData.source,
       calories: recipeData.calories,
       caloriesSource: recipeData.caloriesSource,
+      caloriesAi: recipeData.caloriesAi !== undefined ? recipeData.caloriesAi : recipes[index].caloriesAi,
+      nutriScore: recipeData.nutriScore !== undefined ? recipeData.nutriScore : recipes[index].nutriScore,
+      nutrition: recipeData.nutrition !== undefined ? recipeData.nutrition : recipes[index].nutrition,
       ingredients: recipeData.ingredients,
       instructions: recipeData.instructions,
       notes: recipeData.notes,
@@ -87,6 +93,44 @@ function setRecipeCalories(id, calories, source = "ai") {
   return true;
 }
 
+/**
+ * Update a recipe with AI nutrition results.
+ * Guards against stale responses using an ingredients key snapshot.
+ * Does NOT change updatedAt to avoid sync conflicts from background AI calls.
+ *
+ * @param {string} id - Recipe ID.
+ * @param {string} expectedIngredientsKey - Ingredients key at request time.
+ * @param {{calories: number, nutrition: Object, nutriScore: string}} result
+ * @returns {boolean} True if the update was applied.
+ */
+function setRecipeNutrition(id, expectedIngredientsKey, result) {
+  const recipe = getRecipeById(id);
+  if (!recipe) return false;
+
+  // Discard stale responses
+  if (ingredientsKey(recipe.ingredients) !== expectedIngredientsKey) return false;
+
+  recipe.caloriesAi = result.calories;
+  recipe.nutrition = {
+    ...result.nutrition,
+    ingredientsKey: expectedIngredientsKey,
+    computedAt: new Date().toISOString(),
+  };
+  recipe.nutriScore = result.nutriScore;
+  recipe.caloriesSource = recipe.calories != null ? "manual" : "ai";
+
+  saveRecipesLocal();
+  setRecipesLastUpdated();
+
+  // Async sync to gist
+  syncWithGist().catch((e) => console.error("Sync error:", e));
+
+  renderRecipes();
+  refreshOpenRecipeModal(id);
+
+  return true;
+}
+
 // ==================== Form Handling ====================
 
 function resetForm() {
@@ -105,9 +149,9 @@ function populateForm(recipe) {
   recipeIdInput.value = recipe.id;
   nameInput.value = recipe.name;
   sourceInput.value = recipe.source || "";
-  // AI-generated calories are cleared so they can be re-estimated on save
-  // rather than accidentally treated as a manual value.
-  caloriesInput.value = recipe.caloriesSource === "ai" ? "" : recipe.calories || "";
+  // Show only manual calories in the form field.
+  // AI calories are stored separately and never copied into the manual field.
+  caloriesInput.value = recipe.calories != null ? recipe.calories : "";
   ingredientsInput.value = (recipe.ingredients || []).join("\n");
   instructionsInput.value = (recipe.instructions || []).join("\n");
   notesInput.value = recipe.notes ? recipe.notes.join("\n") : "";
@@ -115,6 +159,7 @@ function populateForm(recipe) {
   saveBtn.textContent = "💾 Update Recipe";
   formCard.scrollIntoView({ behavior: "smooth" });
   toggleForm(true);
+  updateAiHint(recipe);
 }
 
 async function handleFormSubmit(e) {
@@ -134,36 +179,42 @@ async function handleFormSubmit(e) {
       : [],
   };
 
-  // Decide calorie strategy:
-  // 1. A value typed into the field is always a manual override.
-  // 2. Field is empty: manual recipes (pre-filled in form) → user cleared it
-  //    deliberately → remove calories & let AI re-estimate if available.
-  // 3. Field is empty, AI recipe, ingredients unchanged → preserve AI calories.
-  // 4. Field is empty, AI recipe, ingredients changed → clear & re-estimate.
+  // Decide calorie and nutrition strategy:
+  // - Manual calories always win when the field has a value.
+  // - AI calories and Nutri-Score are preserved if ingredients unchanged.
+  // - If ingredients changed, stale AI values are cleared before saving.
   const userEnteredCalories = caloriesInput.value.trim() !== "";
   const existing = editingId ? getRecipeById(editingId) : null;
 
+  // Detect ingredient changes
+  const ingredientsChanged =
+    originalIngredients !== null &&
+    JSON.stringify(originalIngredients) !== JSON.stringify(recipeData.ingredients);
+
+  // Handle calories
   if (userEnteredCalories) {
     recipeData.calories = parseInt(caloriesInput.value, 10);
     recipeData.caloriesSource = "manual";
   } else {
-    // Field is empty — either user cleared it (manual recipe starts pre-filled)
-    // or it's an AI recipe (field pre-cleared by populateForm).
-    // Manual: user deliberately removed calories → clear them.
-    // AI: preserve if ingredients unchanged, otherwise re-estimate.
-    const ingredientsChanged =
-      originalIngredients !== null &&
-      JSON.stringify(originalIngredients) !== JSON.stringify(recipeData.ingredients);
+    recipeData.calories = null;
+    recipeData.caloriesSource = null;
+  }
 
-    if (existing && !ingredientsChanged && calorieSourceOf(existing) !== "manual") {
-      // AI / legacy recipe with unchanged ingredients → preserve existing calories
-      recipeData.calories = existing.calories;
-      recipeData.caloriesSource = existing.caloriesSource || null;
-    } else {
-      // Manual where user cleared calories, or ingredients changed → clear & re-estimate
-      recipeData.calories = null;
-      recipeData.caloriesSource = undefined;
-    }
+  // Handle AI nutrition fields (preserve if unchanged, clear if changed)
+  if (ingredientsChanged) {
+    // Ingredients changed — clear stale AI values, will re-estimate
+    recipeData.caloriesAi = null;
+    recipeData.nutrition = null;
+    recipeData.nutriScore = null;
+  } else if (existing) {
+    // Ingredients unchanged — preserve existing AI nutrition
+    recipeData.caloriesAi = existing.caloriesAi || null;
+    recipeData.nutrition = existing.nutrition || null;
+    recipeData.nutriScore = existing.nutriScore || null;
+  } else {
+    recipeData.caloriesAi = null;
+    recipeData.nutrition = null;
+    recipeData.nutriScore = null;
   }
 
   // Save immediately (synchronous from the user's perspective)
@@ -171,18 +222,21 @@ async function handleFormSubmit(e) {
     ? updateRecipe(editingId, recipeData)
     : addRecipe(recipeData);
 
-  // Fire-and-forget AI estimation when appropriate
-  const shouldFireAI =
+  // Fire-and-forget AI estimation when appropriate:
+  // - Ingredients changed (or new recipe with no AI nutrition yet)
+  // - An API key exists
+  const wantsAiNutrition =
+    (!existing || ingredientsChanged || !existing.nutrition) &&
     saved &&
-    saved.calories === null &&
     saved.ingredients.length > 0 &&
     getSetting("ai_api_key");
 
-  if (shouldFireAI) {
-    estimateCalories(saved.name, saved.ingredients)
-      .then((estimated) => {
-        if (estimated === null) return;
-        setRecipeCalories(saved.id, estimated, "ai");
+  if (wantsAiNutrition && saved) {
+    const ingredientsSnapshot = ingredientsKey(recipeData.ingredients);
+    estimateRecipeNutrition(saved.name, saved.ingredients)
+      .then((result) => {
+        if (result === null) return;
+        return setRecipeNutrition(saved.id, ingredientsSnapshot, result);
       })
       .catch((e) => console.error("[AI] Estimation error:", e));
   }

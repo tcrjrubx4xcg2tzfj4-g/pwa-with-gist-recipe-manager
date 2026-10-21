@@ -90,6 +90,9 @@ function setupEventListeners() {
     }
   });
 
+  // Clear AI hint when ingredients are edited
+  ingredientsInput.addEventListener("input", clearAiHint);
+
   // Re-acquire wake lock if user returns to page while modal is open
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden && !modalOverlay.hidden && wakeLock === null) {

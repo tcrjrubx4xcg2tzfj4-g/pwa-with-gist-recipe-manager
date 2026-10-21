@@ -3,7 +3,11 @@
  * @property {string}   id          - Unique ID, generated via generateId()
  * @property {string}   name        - Recipe title (required)
  * @property {?string}  source      - Source attribution, e.g. "Cookbook p. 42"
- * @property {?number}  calories    - Total calories for the recipe
+ * @property {?number}  calories    - Manual total calories (never overwritten by AI)
+ * @property {?number}  caloriesAi  - AI-estimated total calories (separate from manual)
+ * @property {?string}  caloriesSource - "manual" | "ai" | null
+ * @property {?string}  nutriScore  - "A"|"B"|"C"|"D"|"E"|null
+ * @property {?Object}  nutrition   - Detailed nutrition data (per-100g, points, etc.)
  * @property {string[]} ingredients - Ingredient lines, e.g. ["2 cups flour", "3 eggs"]
  * @property {string[]} instructions - Instruction steps, one per line
  * @property {string[]} notes       - Additional notes, optional
@@ -79,12 +83,65 @@ function setSetting(key, value) {
 
 /**
  * Resolve the effective calorie source with backward compatibility.
- * Recipes created before `caloriesSource` existed are treated as manual
- * when they already have a calorie value.
+ * Checks both calories (manual) and caloriesAi fields.
  */
 function calorieSourceOf(recipe) {
   if (recipe.caloriesSource) return recipe.caloriesSource;
-  return recipe.calories != null ? 'manual' : null;
+  // Legacy: recipes before caloriesSource existed
+  if (recipe.calories != null) return 'manual';
+  if (recipe.caloriesAi != null) return 'ai';
+  return null;
+}
+
+/**
+ * Get the effective calorie value to display.
+ * Manual calories win; AI calories are fallback.
+ *
+ * @param {Recipe} recipe
+ * @returns {number|null}
+ */
+function effectiveCalories(recipe) {
+  if (recipe.calories != null) return recipe.calories;
+  if (recipe.caloriesAi != null) return recipe.caloriesAi;
+  return null;
+}
+
+/**
+ * Create a stable key from ingredient lines for staleness detection.
+ *
+ * @param {string[]} ingredients
+ * @returns {string} JSON-serialized key
+ */
+function ingredientsKey(ingredients) {
+  return JSON.stringify(ingredients || []);
+}
+
+/**
+ * Normalize a recipe object to ensure all new fields exist.
+ * Migrates legacy AI recipes where the AI value was stored in `calories`.
+ *
+ * @param {object} recipe
+ * @returns {object} Normalized recipe (mutated in place and returned).
+ */
+function normalizeRecipe(recipe) {
+  if (recipe.caloriesAi === undefined) recipe.caloriesAi = null;
+  if (recipe.nutriScore === undefined) recipe.nutriScore = null;
+  if (recipe.nutrition === undefined) recipe.nutrition = null;
+
+  // Migrate legacy AI recipes: move AI value from calories to caloriesAi
+  if ((recipe.caloriesSource === "ai" || recipe.caloriesSource === undefined) && recipe.calories != null && recipe.caloriesAi == null) {
+    recipe.caloriesAi = recipe.calories;
+    recipe.calories = null;
+  }
+
+  // Recompute caloriesSource from current fields
+  recipe.caloriesSource = recipe.calories != null
+    ? "manual"
+    : recipe.caloriesAi != null
+      ? "ai"
+      : null;
+
+  return recipe;
 }
 
 // ==================== App Configuration ====================
@@ -201,6 +258,8 @@ function loadRecipesLocal() {
   try {
     const stored = localStorage.getItem("recipes");
     recipes = stored ? JSON.parse(stored) : [];
+    // Normalize existing recipes (migrate legacy fields, add new defaults)
+    recipes = recipes.map(normalizeRecipe);
   } catch (e) {
     console.error("Error loading recipes:", e);
     recipes = [];

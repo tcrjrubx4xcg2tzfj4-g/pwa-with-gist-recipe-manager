@@ -27,48 +27,57 @@ function openRouterRequest(apiKey, model, messages, { maxTokens, temperature } =
 }
 
 /**
- * Estimate total calories for a recipe from its name and ingredient lines.
+ * Estimate nutrition for a recipe from its name and ingredient lines.
+ * The AI returns per-ingredient nutrient data; the app calculates the Nutri-Score.
  *
  * @param {string} name - Recipe title.
  * @param {string[]} ingredients - Ingredient lines, e.g. ["2 cups flour", "3 eggs"].
- * @returns {Promise<number|null>} - Rounded calorie total, or null on any error.
+ * @returns {Promise<{calories: number, nutrition: Object, nutriScore: string}|null>}
+ *   Aggregated result with score, or null on any error.
  *
  * Pure data function: no UI interaction, silent failure.
  */
-async function estimateCalories(name, ingredients) {
+async function estimateRecipeNutrition(name, ingredients) {
   const apiKey = getSetting("ai_api_key");
   const model = getSetting("ai_model") || DEFAULT_AI_MODEL;
 
   if (!apiKey) return null;
 
   const systemPrompt = [
-    "You are a nutritionist. Estimate calories per ingredient in a recipe.",
+    "You are a nutritionist. Estimate detailed nutrition per ingredient in a recipe.",
     "Ingredient names may be in German or English.",
-    "For every ingredient line, output:",
-    "- kcal_per_100g: nutritional density per 100g",
+    "For every ingredient line, output these per-100g values:",
+    "- kcal_per_100g: energy in kilocalories",
+    "- energy_kj_per_100g: energy in kilojoules",
+    "- sugar_g_per_100g: total sugars (NOT carbohydrates)",
+    "- saturated_fat_g_per_100g: saturated fat",
+    "- salt_g_per_100g: salt content (NOT sodium)",
+    "- protein_g_per_100g: protein",
+    "- fiber_g_per_100g: dietary fiber",
+    "- fvln_percent: percentage (0-100) of this ingredient that counts as fruit,",
+    "  vegetables, legumes, nuts, or qualifying oils (olive, rapeseed, walnut)",
     "- grams: estimated quantity in grams as used in the recipe",
     "Rules:",
     "- Understand common German units (EL, TL, Tasse, Prise, Bund, g, ml) and English/imperial units (tbsp, tsp, cup, oz, lb).",
     "- If no quantity is listed, estimate a plausible home-cooking amount.",
-    "- Set kcal_per_100g to 0 for negligible ingredients (Wasser, Salz, Gew\u00fcrze in kleinen Mengen).",
+    "- Set nutrient values to 0 for negligible ingredients (Wasser, Salz, Gew\u00fcrze in kleinen Mengen).",
     "- Do NOT skip ingredients. Every input line must have an entry.",
+    "- Mark olive oil, rapeseed oil, and walnut oil as FVLN (fvln_percent=100).",
+    "- Do NOT classify beverages, cheese, or pure oils/fats; all recipes are treated as general solid foods.",
+    "- Do NOT calculate or return a Nutri-Score.",
     'Return ONLY valid JSON. No markdown, no code fences, no explanation.',
-    'Format: {"ingredients":[{"name":"...","kcal_per_100g":number,"grams":number},...]}',
+    'Format: {"ingredients":[{"index":1,"name":"...","grams":number,"kcal_per_100g":number,"energy_kj_per_100g":number,"sugar_g_per_100g":number,"saturated_fat_g_per_100g":number,"salt_g_per_100g":number,"protein_g_per_100g":number,"fiber_g_per_100g":number,"fvln_percent":number},...]}',
   ].join("\n");
 
   const ingredientLines = (ingredients || [])
     .map((ing, i) => `${i + 1}. ${ing}`)
     .join("\n");
 
-  const userPrompt = `Recipe: ${name || "Untitled"}\nIngredients:\n${ingredientLines}\n\nFor each ingredient, provide kcal_per_100g and estimated grams used.`;
+  const userPrompt = `Recipe: ${name || "Untitled"}\nIngredients:\n${ingredientLines}\n\nFor each ingredient, provide per-100g nutritional values and estimated grams used.`;
 
   try {
     const ingredientCount = (ingredients || []).length;
-    // Generous budget: each ingredient takes ~15-25 tokens in JSON response;
-    // the formula below leaves ample margin for verbose models, longer names,
-    // and model-specific tokenization. Truncation would produce partial JSON,
-    // making the regex fallback return incomplete results and wrong totals.
-    const dynamicTokens = Math.max(250, ingredientCount * 50 + 120);
+    const dynamicTokens = Math.max(400, ingredientCount * 100 + 200);
     const response = await openRouterRequest(
       apiKey,
       model,
@@ -91,21 +100,36 @@ async function estimateCalories(name, ingredients) {
     const ingredientData = parseIngredientEstimates(content);
     if (!ingredientData || ingredientData.length === 0) return null;
 
-    // Calculate total: sum of (kcal_per_100g / 100) * grams per ingredient
-    let total = 0;
-    for (const item of ingredientData) {
-      if (item.kcal_per_100g > 0 && item.grams > 0) {
-        total += (item.kcal_per_100g / 100) * item.grams;
-      }
-    }
+    // Calculate nutrition + Nutri-Score locally
+    const result = calculateNutritionFromIngredients(ingredientData);
+    if (!result) return null;
 
-    if (total <= 0 || isNaN(total)) return null;
-
-    return Math.round(total);
+    return {
+      calories: result.calories,
+      nutrition: {
+        totalWeightG: result.totalWeightG,
+        per100g: result.per100g,
+        points: result.points,
+      },
+      nutriScore: result.grade,
+    };
   } catch (e) {
     console.error("[AI] Estimation error:", e);
     return null;
   }
+}
+
+/**
+ * Backward-compatible wrapper so existing callers don't break.
+ * Returns just the calorie number if nutrition estimation is available,
+ * otherwise null.
+ *
+ * @deprecated Use estimateRecipeNutrition() instead.
+ */
+async function estimateCalories(name, ingredients) {
+  const result = await estimateRecipeNutrition(name, ingredients);
+  if (!result) return null;
+  return result.calories;
 }
 
 function extractMessageContent(data) {
@@ -131,11 +155,10 @@ function extractMessageContent(data) {
 }
 
 /**
- * Parse the AI response into an array of {name, kcal_per_100g, grams} objects.
+ * Parse the AI response into an array of ingredient nutrition objects.
  *
- * Expects clean valid JSON. If the response can't be parsed (truncated, malformed,
- * extra text), returns null rather than attempting regex salvage — partial data
- * would silently produce wrong calorie totals and hide model quality issues.
+ * Validates all numeric fields. Expects clean valid JSON.
+ * Returns null on any parse failure.
  */
 function parseIngredientEstimates(content) {
   if (!content) return null;
@@ -147,14 +170,49 @@ function parseIngredientEstimates(content) {
     const parsed = JSON.parse(cleaned);
     if (parsed.ingredients && Array.isArray(parsed.ingredients)) {
       return parsed.ingredients
-        .filter(i => i.name && typeof i.kcal_per_100g === "number" && typeof i.grams === "number")
-        .map(i => ({ name: i.name, kcal_per_100g: i.kcal_per_100g, grams: i.grams }));
+        .filter(validateIngredient)
+        .map(normalizeIngredient);
     }
   } catch (e) {
     console.warn("[AI] Failed to parse estimation JSON — model may be too weak or response was truncated");
   }
 
   return null;
+}
+
+/**
+ * Validate that an ingredient entry has all required numeric fields.
+ */
+function validateIngredient(i) {
+  const fields = [
+    'kcal_per_100g', 'energy_kj_per_100g', 'sugar_g_per_100g',
+    'saturated_fat_g_per_100g', 'salt_g_per_100g', 'protein_g_per_100g',
+    'fiber_g_per_100g', 'fvln_percent', 'grams'
+  ];
+  if (!i.name) return false;
+  for (const f of fields) {
+    if (typeof i[f] !== 'number' || !Number.isFinite(i[f])) return false;
+  }
+  return true;
+}
+
+/**
+ * Normalize an ingredient entry: clamp negatives and ranges.
+ */
+function normalizeIngredient(i) {
+  return {
+    index: typeof i.index === 'number' ? i.index : 0,
+    name: i.name,
+    grams: Math.max(0, i.grams),
+    kcal_per_100g: Math.max(0, i.kcal_per_100g),
+    energy_kj_per_100g: Math.max(0, i.energy_kj_per_100g),
+    sugar_g_per_100g: Math.max(0, i.sugar_g_per_100g),
+    saturated_fat_g_per_100g: Math.max(0, i.saturated_fat_g_per_100g),
+    salt_g_per_100g: Math.max(0, i.salt_g_per_100g),
+    protein_g_per_100g: Math.max(0, i.protein_g_per_100g),
+    fiber_g_per_100g: Math.max(0, i.fiber_g_per_100g),
+    fvln_percent: Math.min(100, Math.max(0, i.fvln_percent)),
+  };
 }
 
 /**

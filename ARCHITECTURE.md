@@ -10,18 +10,47 @@ A single-page PWA for managing recipes. Recipes live in a GitHub Gist (multi-dev
 
 ```js
 {
-  id: string,            // Unique ID, e.g. "l4k2j3...". Generated via generateId().
-  name: string,          // Required. Recipe title.
-  source: string|null,   // Optional. Source attribution, e.g. "Cookbook p. 42".
-  calories: number|null, // Optional. Total calories for the recipe.
-  caloriesSource: "ai"|"manual"|null, // Origin of calories. null/absent = legacy (treated as manual when calories present).
-  ingredients: string[], // Array of ingredient lines, e.g. ["2 cups flour", "3 eggs"].
-  instructions: string[],// Array of instruction steps, one per line.
-  notes: string[],       // Array of note lines. Optional.
-  createdAt: string,     // ISO 8601 timestamp.
-  updatedAt: string      // ISO 8601 timestamp. Updated on edit.
+  id: string,             // Unique ID, e.g. "l4k2j3...". Generated via generateId().
+  name: string,           // Required. Recipe title.
+  source: string|null,    // Optional. Source attribution, e.g. "Cookbook p. 42".
+  calories: number|null,  // Manual calories only. Never overwritten by AI.
+  caloriesAi: number|null,// Latest AI calorie estimate. Kept even when manual calories exist.
+  caloriesSource: "manual"|"ai"|null, // Effective source for display.
+  nutriScore: "A"|"B"|"C"|"D"|"E"|null, // Final Nutri-Score calculated by the app.
+  nutrition: {             // Calculation details for traceability.
+    totalWeightG: number,
+    per100g: {
+      energyKj: number,
+      sugarG: number,
+      saturatedFatG: number,
+      saltG: number,
+      proteinG: number,
+      fiberG: number,
+      fvlnPercent: number
+    },
+    points: {
+      negative: number,
+      positive: { fvln: number, fiber: number, protein: number },
+      total: number
+    },
+    ingredientsKey: string, // Snapshot used to detect stale AI results.
+    computedAt: string      // ISO 8601 timestamp of AI computation.
+  } | null,
+  ingredients: string[],  // Array of ingredient lines, e.g. ["2 cups flour", "3 eggs"].
+  instructions: string[], // Array of instruction steps, one per line.
+  notes: string[],        // Array of note lines. Optional.
+  createdAt: string,      // ISO 8601 timestamp.
+  updatedAt: string       // ISO 8601 timestamp. Updated on edit.
 }
 ```
+
+### Migration
+
+Existing recipes are normalized on load via `normalizeRecipe()`:
+- Legacy AI recipes: `calories` value is moved to `caloriesAi`, `calories` set to `null`.
+- Legacy manual recipes: `calories` remains untouched.
+- New fields (`caloriesAi`, `nutriScore`, `nutrition`) default to `null`.
+- No mass backfill. Recipes without nutrition data show no score until saved/changed.
 
 ### Gist Payload
 
@@ -79,14 +108,26 @@ User Action → CRUD Functions → localStorage (immediate)
                               → syncWithGist() (async, background)
 ```
 
-### AI Calorie Estimation (background)
+### AI Nutrition Estimation (background)
 
-On save, `handleFormSubmit()` decides whether calories are manual or AI-managed:
+On save, `handleFormSubmit()` sends one AI request that returns per-ingredient nutrient
+parameters. The app calculates the Nutri-Score locally from those parameters.
 
-- A number typed into the calories field → `caloriesSource: "manual"`, no AI call.
-- Editing a recipe with manual/legacy calories → calories preserved, no AI call.
-- New recipe, or edited AI recipe with changed ingredients → saved with `calories: null`, then `estimateCalories()` runs fire-and-forget; on success the recipe is updated with `caloriesSource: "ai"` and re-synced.
-- Offline / no API key / API failure → recipe stays saved with `calories: null`.
+- Manual calories typed into the form → `calories` set, `caloriesSource: "manual"`.
+- AI calorie estimate is stored separately in `caloriesAi` (never overwrites manual).
+- AI estimate is shown in the UI only when manual calories are absent.
+- If ingredients changed (or new recipe), stale AI values are cleared before save.
+- If ingredients unchanged, existing AI values (`caloriesAi`, `nutrition`, `nutriScore`)
+  are preserved.
+- AI estimation fires when:
+  1. Ingredients changed **or** recipe has no existing nutrition data.
+  2. An API key exists.
+  3. Ingredients are non-empty.
+- AI results are applied via `setRecipeNutrition()` with stale-response protection:
+  compares the ingredient key snapshot from request time against current ingredients.
+- Background AI updates do NOT change `updatedAt` to avoid unnecessary sync conflicts.
+- Failure (offline, no API key, API error) → recipe saves with `caloriesAi: null`,
+  no stale score shown after ingredient changes.
 
 ### Sync Protocol (Last-Write-Wins)
 
@@ -120,15 +161,16 @@ The single `js/app.js` was split into 8 files, keeping vanilla JS with global sc
 | File            | Key exports (globals)                                           |
 |-----------------|----------------------------------------------------------------|
 | `utils.js`      | `calculateServings()`, `generateId()`, `escapeHtml()`          |
-| `state.js`      | `GIST_CONFIG`, `DEFAULT_SETTINGS`, global state variables, DOM refs, settings & localStorage helpers, `calorieSourceOf()` |
+| `nutri-score.js`| `calculateNutritionFromIngredients()`, `calculateNutriScore()`  |
+| `state.js`      | `GIST_CONFIG`, `DEFAULT_SETTINGS`, global state variables, DOM refs, settings & localStorage helpers, `calorieSourceOf()`, `effectiveCalories()`, `ingredientsKey()`, `normalizeRecipe()` |
 | `gist-api.js`   | `fetchGist()`, `updateGist()`, `testGithubToken()`              |
 | `sync.js`       | `syncWithGist()` (last-write-wins protocol)                     |
-| `ui.js`         | `toggleForm()`, `renderRecipes()`, `createRecipeCard()`, modal (incl. 🤖 AI indicator) |
-| `ai.js`         | `estimateCalories()`, `testOpenRouterConfig()` (OpenRouter API) |
-| `recipes.js`    | `addRecipe()`, `updateRecipe()`, `deleteRecipe()`, `getRecipeById()`, form handling & calorie strategy |
+| `ui.js`         | `toggleForm()`, `renderRecipes()`, `createRecipeCard()`, modal (incl. score badge), `refreshOpenRecipeModal()`, `updateAiHint()`, `clearAiHint()` |
+| `ai.js`         | `estimateRecipeNutrition()`, `estimateCalories()` (deprecated wrapper), `testOpenRouterConfig()` |
+| `recipes.js`    | `addRecipe()`, `updateRecipe()`, `deleteRecipe()`, `getRecipeById()`, `setRecipeNutrition()`, form handling & nutrition strategy |
 | `app.js`        | `initApp()`, event listeners, settings validation, service worker registration, install prompt |
 
-**Load order (dependency order):** `utils.js` → `state.js` → `gist-api.js` → `sync.js` → `ui.js` → `ai.js` → `recipes.js` → `app.js`
+**Load order (dependency order):** `utils.js` → `nutri-score.js` → `state.js` → `gist-api.js` → `sync.js` → `ui.js` → `ai.js` → `recipes.js` → `app.js`
 
 Each file grabs its own DOM refs. Functions reference each other via the global scope.
 
@@ -198,4 +240,7 @@ Notes for agents:
 3. **Token in localStorage.** Convenience over security. Token is scoped to gists only.
 4. **CRUD is async-safe.** localStorage writes are synchronous (safe); gist syncs are fire-and-forget with error logging.
 5. **Single source of truth.** Both localStorage and gist store the full recipe list, not diffs.
-6. **AI calories are additive and fire-and-forget.** Recipes save instantly; calorie estimation happens in the background and never blocks or loses data.
+6. **AI calories are additive and fire-and-forget.** Recipes save instantly; calorie/nutrition estimation happens in the background and never blocks or loses data.
+7. **AI never controls the Nutri-Score.** The model returns raw per-ingredient nutrient values; the app calculates the final score locally using the FSA-NPS general solid-food algorithm.
+8. **Stale-response protection.** AI results carry an ingredient snapshot (JSON key). Before applying, the app verifies the recipe's ingredients haven't changed since the request was made.
+9. **Manual and AI calories stored independently.** Manual calories (`calories`) are never overwritten by AI estimates (`caloriesAi`). The UI shows AI calories only when manual calories are absent.
