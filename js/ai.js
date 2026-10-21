@@ -76,8 +76,10 @@ async function estimateRecipeNutrition(name, ingredients) {
   const userPrompt = `Recipe: ${name || "Untitled"}\nIngredients:\n${ingredientLines}\n\nFor each ingredient, provide per-100g nutritional values and estimated grams used.`;
 
   try {
+    // Generous token budget: each ingredient now returns ~9 fields in JSON,
+    // plus the model may include explanatory whitespace or formatting.
     const ingredientCount = (ingredients || []).length;
-    const dynamicTokens = Math.max(400, ingredientCount * 100 + 200);
+    const dynamicTokens = Math.max(800, ingredientCount * 150 + 300);
     const response = await openRouterRequest(
       apiKey,
       model,
@@ -95,7 +97,13 @@ async function estimateRecipeNutrition(name, ingredients) {
 
     const data = await response.json();
     const content = extractMessageContent(data);
-    if (!content) return null;
+    if (!content) {
+      console.warn("[AI] Empty response content");
+      return null;
+    }
+
+    // Log response for debugging (truncated to avoid huge logs)
+    console.debug("[AI] Raw response (first 500 chars):", content.slice(0, 500));
 
     const ingredientData = parseIngredientEstimates(content);
     if (!ingredientData || ingredientData.length === 0) return null;
@@ -157,8 +165,12 @@ function extractMessageContent(data) {
 /**
  * Parse the AI response into an array of ingredient nutrition objects.
  *
- * Validates all numeric fields. Expects clean valid JSON.
- * Returns null on any parse failure.
+ * Lenient parsing: only requires `name` and `grams` to proceed.
+ * Missing nutrient fields default to 0. This ensures rough models
+ * that can only estimate calories still produce usable data, while
+ * capable models can fill in the full nutrient profile.
+ *
+ * Returns null only on complete parse failure (invalid JSON, empty).
  */
 function parseIngredientEstimates(content) {
   if (!content) return null;
@@ -166,52 +178,50 @@ function parseIngredientEstimates(content) {
   // Strip markdown code fences (some models wrap in ```json despite instructions)
   const cleaned = content.replace(/```(?:json)?/gi, "").replace(/`/g, "").trim();
 
+  // Try strict JSON parse first
+  let parsed;
   try {
-    const parsed = JSON.parse(cleaned);
-    if (parsed.ingredients && Array.isArray(parsed.ingredients)) {
-      return parsed.ingredients
-        .filter(validateIngredient)
-        .map(normalizeIngredient);
-    }
+    parsed = JSON.parse(cleaned);
   } catch (e) {
     console.warn("[AI] Failed to parse estimation JSON — model may be too weak or response was truncated");
+    return null;
   }
 
-  return null;
-}
-
-/**
- * Validate that an ingredient entry has all required numeric fields.
- */
-function validateIngredient(i) {
-  const fields = [
-    'kcal_per_100g', 'energy_kj_per_100g', 'sugar_g_per_100g',
-    'saturated_fat_g_per_100g', 'salt_g_per_100g', 'protein_g_per_100g',
-    'fiber_g_per_100g', 'fvln_percent', 'grams'
-  ];
-  if (!i.name) return false;
-  for (const f of fields) {
-    if (typeof i[f] !== 'number' || !Number.isFinite(i[f])) return false;
+  if (!parsed.ingredients || !Array.isArray(parsed.ingredients)) {
+    console.warn("[AI] Response missing 'ingredients' array");
+    return null;
   }
-  return true;
+
+  // Lenient: keep any ingredient that has at least a name and valid grams.
+  // Missing nutrient fields get defaulted to 0.
+  const valid = parsed.ingredients.filter(i => i.name && typeof i.grams === 'number' && Number.isFinite(i.grams) && i.grams >= 0);
+
+  if (valid.length === 0) {
+    console.warn("[AI] No valid ingredients found in response");
+    return null;
+  }
+
+  return valid.map(normalizeIngredient);
 }
 
 /**
  * Normalize an ingredient entry: clamp negatives and ranges.
+ * Missing numeric fields default to 0.
  */
 function normalizeIngredient(i) {
+  const num = (v, def = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : def);
   return {
-    index: typeof i.index === 'number' ? i.index : 0,
+    index: num(i.index), // 0 if not provided
     name: i.name,
-    grams: Math.max(0, i.grams),
-    kcal_per_100g: Math.max(0, i.kcal_per_100g),
-    energy_kj_per_100g: Math.max(0, i.energy_kj_per_100g),
-    sugar_g_per_100g: Math.max(0, i.sugar_g_per_100g),
-    saturated_fat_g_per_100g: Math.max(0, i.saturated_fat_g_per_100g),
-    salt_g_per_100g: Math.max(0, i.salt_g_per_100g),
-    protein_g_per_100g: Math.max(0, i.protein_g_per_100g),
-    fiber_g_per_100g: Math.max(0, i.fiber_g_per_100g),
-    fvln_percent: Math.min(100, Math.max(0, i.fvln_percent)),
+    grams: Math.max(0, num(i.grams)),
+    kcal_per_100g: Math.max(0, num(i.kcal_per_100g)),
+    energy_kj_per_100g: Math.max(0, num(i.energy_kj_per_100g)),
+    sugar_g_per_100g: Math.max(0, num(i.sugar_g_per_100g)),
+    saturated_fat_g_per_100g: Math.max(0, num(i.saturated_fat_g_per_100g)),
+    salt_g_per_100g: Math.max(0, num(i.salt_g_per_100g)),
+    protein_g_per_100g: Math.max(0, num(i.protein_g_per_100g)),
+    fiber_g_per_100g: Math.max(0, num(i.fiber_g_per_100g)),
+    fvln_percent: clampRange(num(i.fvln_percent), 0, 100),
   };
 }
 
