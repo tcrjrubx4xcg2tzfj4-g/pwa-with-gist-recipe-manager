@@ -61,7 +61,15 @@ function updateRecipe(id, recipeData) {
 function deleteRecipe(id) {
   if (!confirm("Are you sure you want to delete this recipe?")) return;
 
+  // Record the gist ID before removing the recipe so sync can clean it up
+  const recipe = getRecipeById(id);
+  const gistId = getRecipeGistId(id);
+  if (gistId) {
+    pendingDeletions[id] = gistId;
+  }
+
   recipes = recipes.filter((r) => r.id !== id);
+  removeRecipeGistId(id);
   saveRecipesLocal();
   setRecipesLastUpdated();
 

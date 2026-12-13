@@ -13,6 +13,7 @@
  * @property {string[]} notes       - Additional notes, optional
  * @property {string}   createdAt   - ISO 8601 timestamp of creation
  * @property {string}   updatedAt   - ISO 8601 timestamp of last edit
+ * @property {?string}  gistId      - ID of the per-recipe gist (v2 format)
  */
 
 /**
@@ -148,7 +149,9 @@ function normalizeRecipe(recipe) {
 
 const GIST_CONFIG = {
   id: "f4a344cb21cd8443b956360a1178dd9d",
-  filename: "recipes.json",
+  filename: "recipes.json",         // legacy single-file (v1)
+  manifestFilename: "index.json",   // v2 manifest file in main gist
+  recipeFilename: "recipe.json",    // file in each per-recipe gist
 };
 
 // App State
@@ -160,6 +163,7 @@ let githubToken = null;
 let wakeLock = null;
 let shuffleActive = false;
 let originalIngredients = null;
+let pendingDeletions = {}; // { recipeId: gistId } — deleted locally but not yet synced
 
 // DOM Elements
 const installBtn = document.getElementById("install-btn");
@@ -287,5 +291,69 @@ function setRecipesLastUpdated() {
     localStorage.setItem("recipes_last_updated", new Date().toISOString());
   } catch (e) {
     console.error("Error saving timestamp:", e);
+  }
+}
+
+// ==================== Per-Recipe Gist ID Storage (v2) ====================
+
+function loadRecipeGistIds() {
+  try {
+    const stored = localStorage.getItem("recipe_gist_ids");
+    return stored ? JSON.parse(stored) : {};
+  } catch (e) {
+    console.error("Error loading recipe gist IDs:", e);
+    return {};
+  }
+}
+
+function saveRecipeGistIds(map) {
+  try {
+    localStorage.setItem("recipe_gist_ids", JSON.stringify(map));
+  } catch (e) {
+    console.error("Error saving recipe gist IDs:", e);
+  }
+}
+
+function getRecipeGistId(recipeId) {
+  const map = loadRecipeGistIds();
+  return map[recipeId] || null;
+}
+
+function setRecipeGistId(recipeId, gistId) {
+  const map = loadRecipeGistIds();
+  map[recipeId] = gistId;
+  saveRecipeGistIds(map);
+}
+
+function removeRecipeGistId(recipeId) {
+  const map = loadRecipeGistIds();
+  delete map[recipeId];
+  saveRecipeGistIds(map);
+}
+
+// ==================== Migration Progress (v1→v2) ====================
+
+function loadMigrationProgress() {
+  try {
+    const stored = localStorage.getItem("v2_migration");
+    return stored ? JSON.parse(stored) : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+function saveMigrationProgress(progress) {
+  try {
+    localStorage.setItem("v2_migration", JSON.stringify(progress));
+  } catch (e) {
+    console.error("Error saving migration progress:", e);
+  }
+}
+
+function clearMigrationProgress() {
+  try {
+    localStorage.removeItem("v2_migration");
+  } catch (e) {
+    // ignore
   }
 }
