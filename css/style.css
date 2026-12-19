@@ -306,6 +306,8 @@ textarea {
 
 /* Recipe Card */
 .recipe-card {
+    display: flex;
+    align-items: center;
     background: var(--light-color);
     border-radius: 10px;
     padding: 0.9rem 1.2rem;
@@ -504,6 +506,10 @@ textarea {
 
 .modal-battery-save .modal-close:hover {
     background: #333;
+}
+
+.modal-battery-save .modal-image {
+    background: #222;
 }
 
 .modal-battery-save a {
@@ -707,6 +713,101 @@ footer {
 .validation-status.pending,
 .validation-status.skipped {
     color: var(--text-muted);
+}
+
+/* ==================== Recipe Image ==================== */
+
+.recipe-card-image {
+    flex-shrink: 0;
+    width: 60px;
+    height: 60px;
+    border-radius: 8px;
+    overflow: hidden;
+    margin-right: 0.75rem;
+}
+
+.recipe-card-image img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+
+.modal-image {
+    margin-bottom: 1rem;
+    border-radius: 10px;
+    overflow: hidden;
+    max-height: 350px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--light-color);
+}
+
+.modal-image img {
+    width: 100%;
+    height: auto;
+    max-height: 350px;
+    object-fit: contain;
+    display: block;
+}
+
+/* Image Upload */
+.image-upload-wrapper {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+
+.image-upload-wrapper input[type="file"] {
+    padding: 0.5rem;
+    border: 2px dashed var(--border-color);
+    border-radius: 8px;
+    background: var(--card-bg);
+    color: var(--text-color);
+    cursor: pointer;
+    font-size: 0.9rem;
+}
+
+.image-upload-wrapper input[type="file"]:hover {
+    border-color: var(--primary-color);
+}
+
+.image-upload-wrapper input[type="file"]::file-selector-button {
+    padding: 0.4rem 0.8rem;
+    border: none;
+    border-radius: 6px;
+    background: var(--primary-color);
+    color: white;
+    font-weight: 600;
+    cursor: pointer;
+    margin-right: 0.75rem;
+    transition: background 0.3s ease;
+}
+
+.image-upload-wrapper input[type="file"]::file-selector-button:hover {
+    background: var(--primary-dark);
+}
+
+.recipe-image-preview {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.5rem;
+    border-radius: 8px;
+    background: var(--light-color);
+}
+
+.recipe-image-preview img {
+    width: 80px;
+    height: 80px;
+    object-fit: cover;
+    border-radius: 6px;
+}
+
+.recipe-image-preview .btn-small {
+    font-size: 0.8rem;
+    padding: 0.3rem 0.6rem;
 }
 
 /* AI badge + grouped details on recipe cards */

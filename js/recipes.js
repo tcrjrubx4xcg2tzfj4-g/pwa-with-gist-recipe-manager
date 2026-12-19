@@ -10,6 +10,7 @@ function addRecipe(recipeData) {
     caloriesSource: recipeData.caloriesSource,
     nutriScore: recipeData.nutriScore || null,
     nutrition: recipeData.nutrition || null,
+    image: recipeData.image || null,
     ingredients: recipeData.ingredients,
     instructions: recipeData.instructions,
     notes: recipeData.notes,
@@ -40,6 +41,7 @@ function updateRecipe(id, recipeData) {
       caloriesAi: recipeData.caloriesAi !== undefined ? recipeData.caloriesAi : recipes[index].caloriesAi,
       nutriScore: recipeData.nutriScore !== undefined ? recipeData.nutriScore : recipes[index].nutriScore,
       nutrition: recipeData.nutrition !== undefined ? recipeData.nutrition : recipes[index].nutrition,
+      image: recipeData.image !== undefined ? recipeData.image : recipes[index].image,
       ingredients: recipeData.ingredients,
       instructions: recipeData.instructions,
       notes: recipeData.notes,
@@ -148,6 +150,7 @@ function resetForm() {
   formTitle.textContent = "📝 Add New Recipe";
   saveBtn.textContent = "💾 Save Recipe";
   formCard.scrollIntoView({ behavior: "smooth" });
+  hideImagePreview();
   toggleForm(true);
 }
 
@@ -163,6 +166,12 @@ function populateForm(recipe) {
   ingredientsInput.value = (recipe.ingredients || []).join("\n");
   instructionsInput.value = (recipe.instructions || []).join("\n");
   notesInput.value = recipe.notes ? recipe.notes.join("\n") : "";
+  // Show image preview if recipe has one
+  if (recipe.image) {
+    showImagePreview(recipe.image);
+  } else {
+    hideImagePreview();
+  }
   formTitle.textContent = "✏️ Edit Recipe";
   saveBtn.textContent = "💾 Update Recipe";
   formCard.scrollIntoView({ behavior: "smooth" });
@@ -176,6 +185,7 @@ async function handleFormSubmit(e) {
   const recipeData = {
     name: nameInput.value.trim(),
     source: sourceInput.value.trim() || null,
+    image: imageDataInput.value || null,
     ingredients: ingredientsInput.value
       .split("\n")
       .filter((line) => line.trim()),
@@ -253,3 +263,58 @@ async function handleFormSubmit(e) {
   resetForm();
   toggleForm(false);
 }
+
+// ==================== Image Upload Handling ====================
+
+const MAX_IMAGE_SIZE = 2 * 1024 * 1024; // 2 MB
+
+/**
+ * Read a selected image file and store its data URL.
+ */
+function handleImageSelect(file) {
+  if (!file) return;
+
+  if (file.size > MAX_IMAGE_SIZE) {
+    alert("Image is too large. Please select an image under 2 MB.");
+    imageInput.value = "";
+    return;
+  }
+
+  const reader = new FileReader();
+  reader.onload = function (e) {
+    const dataUrl = e.target.result;
+    showImagePreview(dataUrl);
+  };
+  reader.onerror = function () {
+    console.error("Error reading image file");
+    alert("Failed to read image file. Please try again.");
+  };
+  reader.readAsDataURL(file);
+}
+
+function showImagePreview(dataUrl) {
+  imagePreviewImg.src = dataUrl;
+  imageDataInput.value = dataUrl;
+  imagePreview.hidden = false;
+}
+
+function hideImagePreview() {
+  imagePreviewImg.src = "";
+  imageDataInput.value = "";
+  imagePreview.hidden = true;
+  imageInput.value = "";
+}
+
+// Event listeners for image upload
+imageInput.addEventListener("change", function () {
+  if (this.files && this.files[0]) {
+    handleImageSelect(this.files[0]);
+  }
+});
+
+imageRemoveBtn.addEventListener("click", function (e) {
+  e.preventDefault();
+  hideImagePreview();
+});
+
+

@@ -105,6 +105,23 @@
                             ></textarea>
                         </div>
 
+                        <div class="form-group">
+                            <label for="recipe-image-input">Image (optional)</label>
+                            <div class="image-upload-wrapper">
+                                <input
+                                    type="file"
+                                    id="recipe-image-input"
+                                    accept="image/*"
+                                />
+                                <small class="hint">Max 2 MB. Supported: PNG, JPG, WebP.</small>
+                                <div id="recipe-image-preview" class="recipe-image-preview" hidden>
+                                    <img id="recipe-image-preview-img" alt="Recipe preview" />
+                                    <button type="button" id="recipe-image-remove-btn" class="btn btn-small btn-danger">✕ Remove</button>
+                                </div>
+                                <input type="hidden" id="recipe-image-data" />
+                            </div>
+                        </div>
+
                         <div class="form-actions">
                             <button
                                 type="submit"

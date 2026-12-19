@@ -72,7 +72,12 @@ function createRecipeCard(recipe) {
         </div>`
       : "";
 
+  const imageHtml = recipe.image
+    ? `<div class="recipe-card-image"><img src="${escapeHtml(recipe.image)}" alt="${escapeHtml(recipe.name)}" loading="lazy" /></div>`
+    : "";
+
   card.innerHTML = `
+        ${imageHtml}
         <div class="recipe-card-header">
             <h3 class="recipe-card-title">${escapeHtml(recipe.name)}</h3>
             ${badges}
@@ -147,11 +152,16 @@ function showRecipeModal(id) {
     calorieHtml += ` <span title="AI-estimated">🤖 AI-estimated</span>`;
   }
 
+  const imageHtml = recipe.image
+    ? `<div class="modal-image"><img src="${escapeHtml(recipe.image)}" alt="${escapeHtml(recipe.name)}" /></div>`
+    : "";
+
   modalContent.innerHTML = `
         <div class="modal-header">
             <h2>${escapeHtml(recipe.name)}</h2>
             ${nutriScoreHtml}
         </div>
+        ${imageHtml}
         <div class="modal-meta">
             ${calorieHtml}
             ${recipe.source ? `<span>📖 Source: ${isUrl(recipe.source) ? `<a href="${escapeHtml(recipe.source)}" target="_blank" rel="noopener noreferrer">${escapeHtml(recipe.source)}</a>` : escapeHtml(recipe.source)}</span>` : ""}

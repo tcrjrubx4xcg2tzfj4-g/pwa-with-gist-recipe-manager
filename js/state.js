@@ -8,6 +8,7 @@
  * @property {?string}  caloriesSource - "manual" | "ai" | null
  * @property {?string}  nutriScore  - "A"|"B"|"C"|"D"|"E"|null
  * @property {?Object}  nutrition   - Detailed nutrition data (per-100g, points, etc.)
+ * @property {?string}  image       - Base64 data URL of the recipe image, or null
  * @property {string[]} ingredients - Ingredient lines, e.g. ["2 cups flour", "3 eggs"]
  * @property {string[]} instructions - Instruction steps, one per line
  * @property {string[]} notes       - Additional notes, optional
@@ -128,6 +129,7 @@ function normalizeRecipe(recipe) {
   if (recipe.caloriesAi === undefined) recipe.caloriesAi = null;
   if (recipe.nutriScore === undefined) recipe.nutriScore = null;
   if (recipe.nutrition === undefined) recipe.nutrition = null;
+  if (recipe.image === undefined) recipe.image = null;
 
   // Migrate legacy AI recipes: move AI value from calories to caloriesAi
   if ((recipe.caloriesSource === "ai" || recipe.caloriesSource === undefined) && recipe.calories != null && recipe.caloriesAi == null) {
@@ -190,6 +192,11 @@ const caloriesInput = document.getElementById("recipe-calories");
 const ingredientsInput = document.getElementById("recipe-ingredients");
 const instructionsInput = document.getElementById("recipe-instructions");
 const notesInput = document.getElementById("recipe-notes");
+const imageInput = document.getElementById("recipe-image-input");
+const imagePreview = document.getElementById("recipe-image-preview");
+const imagePreviewImg = document.getElementById("recipe-image-preview-img");
+const imageRemoveBtn = document.getElementById("recipe-image-remove-btn");
+const imageDataInput = document.getElementById("recipe-image-data");
 const saveBtn = document.getElementById("save-btn");
 const formToggleBtn = document.getElementById("form-toggle-btn");
 const recipeListEl = document.getElementById("recipe-list");
