@@ -149,7 +149,6 @@ function normalizeRecipe(recipe) {
 
 const GIST_CONFIG = {
   id: "f4a344cb21cd8443b956360a1178dd9d",
-  filename: "recipes.json",         // legacy single-file (v1)
   manifestFilename: "index.json",   // v2 manifest file in main gist
   recipeFilename: "recipe.json",    // file in each per-recipe gist
 };
@@ -331,29 +330,4 @@ function removeRecipeGistId(recipeId) {
   saveRecipeGistIds(map);
 }
 
-// ==================== Migration Progress (v1→v2) ====================
 
-function loadMigrationProgress() {
-  try {
-    const stored = localStorage.getItem("v2_migration");
-    return stored ? JSON.parse(stored) : null;
-  } catch (e) {
-    return null;
-  }
-}
-
-function saveMigrationProgress(progress) {
-  try {
-    localStorage.setItem("v2_migration", JSON.stringify(progress));
-  } catch (e) {
-    console.error("Error saving migration progress:", e);
-  }
-}
-
-function clearMigrationProgress() {
-  try {
-    localStorage.removeItem("v2_migration");
-  } catch (e) {
-    // ignore
-  }
-}

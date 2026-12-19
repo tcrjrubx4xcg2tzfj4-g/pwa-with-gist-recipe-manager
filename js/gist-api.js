@@ -7,7 +7,7 @@ function handleGistError(response) {
   throw new Error(`GitHub API error: ${response.status}`);
 }
 
-// ==================== Main Gist Ops (Legacy + Manifest) ====================
+// ==================== Main Gist Ops (Manifest) ====================
 
 async function fetchGist() {
   if (!githubToken) {
@@ -70,47 +70,9 @@ async function testGithubToken(token) {
 }
 
 /**
- * Legacy: write the full recipes.json in the main gist (v1 format).
- * Used during migration and as fallback.
- */
-async function updateGist(content) {
-  if (!githubToken) {
-    throw new Error("No GitHub token configured");
-  }
-
-  const url = `https://api.github.com/gists/${GIST_CONFIG.id}`;
-
-  const payload = {
-    files: {
-      [GIST_CONFIG.filename]: {
-        content: JSON.stringify(content, null, 2),
-      },
-    },
-  };
-
-  const response = await fetch(url, {
-    method: "PATCH",
-    headers: {
-      Authorization: `token ${githubToken}`,
-      Accept: "application/vnd.github.v3+json",
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify(payload),
-  });
-
-  if (!response.ok) {
-    handleGistError(response);
-  }
-
-  return await response.json();
-}
-
-/**
  * Write the manifest (index.json) in the main gist (v2 format).
- * This replaces the legacy recipes.json approach.
- * Setting any file to null deletes it from the gist.
  */
-async function updateManifest(manifestData, removeLegacy) {
+async function updateManifest(manifestData) {
   if (!githubToken) {
     throw new Error("No GitHub token configured");
   }
@@ -121,10 +83,6 @@ async function updateManifest(manifestData, removeLegacy) {
   files[GIST_CONFIG.manifestFilename] = {
     content: JSON.stringify(manifestData, null, 2),
   };
-  // Optionally remove the legacy file
-  if (removeLegacy) {
-    files[GIST_CONFIG.filename] = null;
-  }
 
   const response = await fetch(url, {
     method: "PATCH",
