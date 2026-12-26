@@ -58,7 +58,6 @@ async function syncV2(gist) {
 
   // Load local gist ID mappings
   const gistIds = loadRecipeGistIds();
-  const localLastUpdated = new Date(getRecipesLastUpdated()).getTime();
   const localRecipeMap = {};
   for (const r of recipes) localRecipeMap[r.id] = r;
 
@@ -90,28 +89,26 @@ async function syncV2(gist) {
     const remoteUpdated = new Date(remoteInfo.updatedAt).getTime();
 
     if (!localRecipe) {
-      // Recipe exists remotely but not locally — pull it
-      if (remoteUpdated >= localLastUpdated) {
-        try {
-          const remoteGist = await fetchRecipeGist(remoteInfo.gistId);
-          if (remoteGist) {
-            const fileContent = remoteGist.files[GIST_CONFIG.recipeFilename]?.content;
-            if (fileContent) {
-              const parsed = JSON.parse(fileContent);
-              const remoteRecipe = normalizeRecipe(parsed.recipe);
-              recipes.unshift(remoteRecipe);
-              localRecipeMap[recipeId] = remoteRecipe;
-              localChanged = true;
-              console.log(`[Sync] Pulled recipe "${remoteInfo.name}" from remote`);
-            }
-          } else {
-            // Gist was deleted — remove from manifest
-            delete manifest.recipes[recipeId];
-            manifestChanged = true;
+      // Recipe exists remotely but not locally — pull it unconditionally
+      try {
+        const remoteGist = await fetchRecipeGist(remoteInfo.gistId);
+        if (remoteGist) {
+          const fileContent = remoteGist.files[GIST_CONFIG.recipeFilename]?.content;
+          if (fileContent) {
+            const parsed = JSON.parse(fileContent);
+            const remoteRecipe = normalizeRecipe(parsed.recipe);
+            recipes.unshift(remoteRecipe);
+            localRecipeMap[recipeId] = remoteRecipe;
+            localChanged = true;
+            console.log(`[Sync] Pulled recipe "${remoteInfo.name}" from remote`);
           }
-        } catch (e) {
-          console.error(`[Sync] Failed to pull recipe ${recipeId}:`, e);
+        } else {
+          // Gist was deleted — remove from manifest
+          delete manifest.recipes[recipeId];
+          manifestChanged = true;
         }
+      } catch (e) {
+        console.error(`[Sync] Failed to pull recipe ${recipeId}:`, e);
       }
     } else if (localUpdated > remoteUpdated) {
       // Local is newer — push to remote

@@ -1,4 +1,4 @@
-const CACHE_NAME = "recipe-manager-v23";
+const CACHE_NAME = "recipe-manager-v24";
 const ASSETS_TO_CACHE = [
   "/",
   "/index.html",
