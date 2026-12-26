@@ -39,3 +39,9 @@ All `document.getElementById()` calls are done once at module level in `state.js
 ## Before Every Commit
 
 If you changed any CSS, JS, HTML, icon, or manifest file, you **must** bump the `CACHE_NAME` constant in `service-worker.js` (e.g. `v11` → `v12`). Without this, installed PWA users keep seeing the old cached version.
+
+## After Every Commit
+
+After committing, **you must push to `origin/master`** (`git push`). The remote serves the app directly from `master`. Without a push, the changes only exist locally and are not deployed.
+
+Full deploy sequence: bump `CACHE_NAME` → `git add` → `git commit` → **`git push`**.
