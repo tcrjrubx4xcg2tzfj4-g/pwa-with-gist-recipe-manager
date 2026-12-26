@@ -266,24 +266,63 @@ async function handleFormSubmit(e) {
 
 // ==================== Image Upload Handling ====================
 
-const MAX_IMAGE_SIZE = 2 * 1024 * 1024; // 2 MB
+const MAX_IMAGE_SIZE = 2 * 1024 * 1024; // 2 MB soft limit – larger images are downscaled
+const MAX_IMAGE_DIMENSION = 1200;       // px – longest side after downscale
+const JPEG_QUALITY = 0.7;               // 0-1, lower = smaller file
 
 /**
- * Read a selected image file and store its data URL.
+ * Downscale an image via canvas so the longest side is at most MAX_IMAGE_DIMENSION.
+ * Returns a JPEG data URL (or the original if already small enough).
+ */
+function downscaleImage(img) {
+  let { width, height } = img;
+
+  if (width <= MAX_IMAGE_DIMENSION && height <= MAX_IMAGE_DIMENSION) {
+    // Already small enough – no downscale needed
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext("2d");
+    ctx.drawImage(img, 0, 0);
+    return canvas.toDataURL("image/jpeg", JPEG_QUALITY);
+  }
+
+  // Scale proportionally
+  const ratio = Math.min(MAX_IMAGE_DIMENSION / width, MAX_IMAGE_DIMENSION / height);
+  const newWidth = Math.round(width * ratio);
+  const newHeight = Math.round(height * ratio);
+
+  const canvas = document.createElement("canvas");
+  canvas.width = newWidth;
+  canvas.height = newHeight;
+  const ctx = canvas.getContext("2d");
+  ctx.drawImage(img, 0, 0, newWidth, newHeight);
+
+  return canvas.toDataURL("image/jpeg", JPEG_QUALITY);
+}
+
+/**
+ * Read a selected image file, downscale if needed, and store its data URL.
  */
 function handleImageSelect(file) {
   if (!file) return;
 
-  if (file.size > MAX_IMAGE_SIZE) {
-    alert("Image is too large. Please select an image under 2 MB.");
-    imageInput.value = "";
-    return;
-  }
-
   const reader = new FileReader();
   reader.onload = function (e) {
     const dataUrl = e.target.result;
-    showImagePreview(dataUrl);
+
+    // Load image into an <img> element to get dimensions for downscaling
+    const img = new Image();
+    img.onload = function () {
+      const downscaledDataUrl = downscaleImage(img);
+      showImagePreview(downscaledDataUrl);
+    };
+    img.onerror = function () {
+      console.error("Error decoding image for downscale");
+      // Fall back to the original data URL
+      showImagePreview(dataUrl);
+    };
+    img.src = dataUrl;
   };
   reader.onerror = function () {
     console.error("Error reading image file");
