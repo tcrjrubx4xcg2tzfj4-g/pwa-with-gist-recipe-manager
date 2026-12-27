@@ -106,7 +106,7 @@ function setRecipeCalories(id, calories, source = "ai") {
 /**
  * Update a recipe with AI nutrition results.
  * Guards against stale responses using an ingredients key snapshot.
- * Does NOT change updatedAt to avoid sync conflicts from background AI calls.
+ * Updates updatedAt so the per-recipe sync detects the change and pushes it to other instances.
  *
  * @param {string} id - Recipe ID.
  * @param {string} expectedIngredientsKey - Ingredients key at request time.
@@ -128,6 +128,7 @@ function setRecipeNutrition(id, expectedIngredientsKey, result) {
   };
   recipe.nutriScore = result.nutriScore;
   recipe.caloriesSource = recipe.calories != null ? "manual" : "ai";
+  recipe.updatedAt = new Date().toISOString();
 
   saveRecipesLocal();
   setRecipesLastUpdated();
